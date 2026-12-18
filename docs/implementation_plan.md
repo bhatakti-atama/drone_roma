@@ -218,7 +218,10 @@ drone_roma/
 > **RunPod Balance & Budget Gate (Mandatory Before Every Burst):** Before provisioning any RunPod pod (Phase 2 SFT, Phase 3 eval/DAgger, etc.), query the live RunPod account balance and compare it against `estimated_run_cost × 1.5` (safety margin). If the balance is insufficient, **stop immediately and inform the user** before creating any pod.
 
 > [!IMPORTANT]
-> **Pre-Commit Gates (Mandatory Before Every Commit):** (1) **Docs Consistency Gate** — verify all docs, configs, and queues are mutually consistent and no secrets (`.env*`) are staged; (2) **Fresh-Agent Review Gate** — run an independent read-only `research` subagent review on `git status` and `git diff --cached` before committing.
+> **Branch, Pre-Commit & Merge Gates (Mandatory):**
+> 1. **Phase Branching:** Every new phase (`Phase 2` → `Phase 4`) starts on a dedicated branch off `main` (never commit new phase work directly to `main`).
+> 2. **Pre-Commit Gates:** Before every commit, pass (a) **Docs Consistency Gate** (all docs, configs, and queues consistent; zero `.env*` secrets staged) and (b) **Fresh-Agent Review Gate** (independent read-only `research` subagent review on `git status` and `git diff --cached`).
+> 3. **Squash Merge to `main`:** Only squash-merge (`git merge --squash`) a phase branch into `main` after **explicit user approval**.
 
 ### Currently Active Stack
 * **Marketplace Plugins:** `Robotics Simulation (MuJoCo)`, `Context7`
