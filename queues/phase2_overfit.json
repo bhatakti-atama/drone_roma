@@ -1,0 +1,12 @@
+{
+  "jobs": [
+    {
+      "name": "phase2_download_dataset",
+      "cmd": "python3 -m data.download_from_hf --repo-id bhataktiAtama/drone-roma-v1 --out-dir data_v1"
+    },
+    {
+      "name": "phase2_overfit_10ep",
+      "cmd": "python3 -m train.train_sft --data-dir data_v1 --out-dir checkpoints/overfit --metrics-out outputs/phase2_overfit_metrics.json --overfit-n 10 --max-steps 80"
+    }
+  ]
+}

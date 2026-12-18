@@ -1,0 +1,49 @@
+# Phase 2 SFT Configuration: Qwen2.5-VL-3B-Instruct LoRA + Action Token Embeddings
+
+model:
+  model_id: "Qwen/Qwen2.5-VL-3B-Instruct"
+  torch_dtype: "bfloat16"
+  attn_implementation: "sdpa"
+  freeze_vision_encoder: true
+  gradient_checkpointing: true
+
+dataset:
+  hf_repo_id: "bhataktiAtama/drone-roma-v1"
+  local_dir: "data_v1"
+  train_width: 336
+  train_height: 196
+  expected_visual_tokens_per_frame: 84
+  max_val_eval_episodes: 50
+
+lora:
+  r: 32
+  lora_alpha: 64
+  lora_dropout: 0.05
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+  modules_to_save:
+    - "embed_tokens"
+    - "lm_head"
+
+training:
+  epochs: 1.0
+  batch_size: 1               # 1 full multi-image episode per micro-batch (zero padding waste)
+  grad_accum_steps: 8         # Effective batch size = 8 episodes
+  lr_lora: 2.0e-4
+  lr_embeddings: 5.0e-4
+  weight_decay: 0.01
+  warmup_ratio: 0.03
+  max_grad_norm: 1.0
+  seed: 42
+  log_every_steps: 10
+  eval_every_epochs: 0.5      # Evaluate & save checkpoint at ep 0.5 and 1.0
+
+export:
+  hf_model_repo_id: "bhataktiAtama/drone-roma-qwen25vl-3b"
+  private: true

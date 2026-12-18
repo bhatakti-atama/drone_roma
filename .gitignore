@@ -17,6 +17,7 @@ outputs/
 runpod_results/
 data_local/
 data_v1/
+checkpoints/
 *.tar
 *.parquet
 *.mp4

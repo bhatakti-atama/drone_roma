@@ -13,3 +13,9 @@ This directory holds the master engineering plan and detailed phase-wise executi
 - [phase2_sft_training.md](./phases/phase2_sft_training.md) — Qwen2.5-VL-3B LoRA SFT pipeline, 10-episode overfit gate, multi-checkpoint saving, and HF Hub export.
 - `phase3_closed_loop_eval_dagger.md` *(upcoming)* — Closed-loop MuJoCo benchmark, latency profiling, and Round-1 synthetic DAgger.
 - `phase4_litewing_hardware.md` *(upcoming)* — Safety watchdog, Kreo Owl Lite capture thread, LiteWing CRTP bridge, and room teleop adaptation.
+
+## Lessons Learned (`docs/lessons/`)
+
+- [lessons/README.md](./lessons/README.md) — Index of engineering lessons and failure-mode fixes from each phase.
+- [phase1_lessons.md](./lessons/phase1_lessons.md) — Phase 1 lessons (Kreo Owl Lite optics, MuJoCo lighting/gears, HF datacenter uploads).
+- [phase2_lessons.md](./lessons/phase2_lessons.md) — Phase 2 lessons (zero-unpack tar I/O, `torchvision` ABI, `transformers` 5.x kernels, budget gating).

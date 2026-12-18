@@ -1,0 +1,16 @@
+{
+  "jobs": [
+    {
+      "name": "phase2_download_dataset",
+      "cmd": "python3 -m data.download_from_hf --repo-id bhataktiAtama/drone-roma-v1 --out-dir data_v1"
+    },
+    {
+      "name": "phase2_sft_1ep",
+      "cmd": "python3 -m train.train_sft --data-dir data_v1 --out-dir checkpoints/sft --metrics-out outputs/phase2_sft_metrics.json --epochs 1.0"
+    },
+    {
+      "name": "phase2_merge_and_push_hf",
+      "cmd": "python3 -m train.export_merge --checkpoints-dir checkpoints/sft --merge-ckpt ckpt_ep1.0 --repo-id bhataktiAtama/drone-roma-qwen25vl-3b"
+    }
+  ]
+}
