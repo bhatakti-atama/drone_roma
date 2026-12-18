@@ -1,0 +1,12 @@
+{
+  "jobs": [
+    {
+      "name": "phase1_validate_and_samples",
+      "cmd": "export PATH=\"$HOME/.local/bin:$PATH\" && uv run python -m data.validate_dataset --data-dir data_v1 --report-out outputs/phase1_quality_report.json --samples-dir outputs/phase1_samples --num-sample-videos 6"
+    },
+    {
+      "name": "phase1_push_hf",
+      "cmd": "export PATH=\"$HOME/.local/bin:$PATH\" && uv run python -m data.push_to_hf --data-dir data_v1 --repo-id bhataktiAtama/drone-roma-v1"
+    }
+  ]
+}

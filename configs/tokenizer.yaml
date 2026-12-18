@@ -1,0 +1,26 @@
+# 256-bin mu-law action tokenization (Zero-Resize Qwen2.5-VL vocab mapping)
+
+model_id: "Qwen/Qwen2.5-VL-3B-Instruct"
+
+action_space:
+  dims: ["vx", "vy", "vz", "vyaw"]
+  limits: [0.5, 0.5, 0.3, 0.5]
+  chunk_size: 5              # 5 steps @ 30 Hz -> 20 tokens per chunk
+
+quantization:
+  num_bins: 256
+  mu: 8.0                    # Max error < 0.005 m/s at full speed & ~0.5 mm/s near hover
+
+vocab_mapping:
+  # Qwen2.5-VL-3B-Instruct has vocab_size=151936 with len(tokenizer)=151665.
+  # IDs [151665..151920] are 256 reserved/unused slots in the existing embedding table.
+  # Verified programmatically in tests/test_tokenizer.py.
+  token_id_start: 151665
+  token_id_end: 151920       # inclusive (256 IDs)
+
+special_tags:
+  think_start: "<think>"
+  think_end: "</think>"
+  act_start: "<act>"
+  act_end: "</act>"
+  done: "<done>"

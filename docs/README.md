@@ -1,0 +1,15 @@
+# Project Documentation
+
+This directory holds the master engineering plan and detailed phase-wise execution plans for **Fixed-Camera Drone VLA (ROMA-Style)**.
+
+## Documents
+
+- [implementation_plan.md](./implementation_plan.md) — Master architecture, locked decisions, token format, and risk register.
+- [Original Rough Spec](../drone_roma_style_vla_project_spec.md) — Initial project specification.
+
+## Phase Plans (`docs/phases/`)
+
+- [phase1_sim_and_data.md](./phases/phase1_sim_and_data.md) — MuJoCo Crazyflie environment, 240 Hz inner-loop controller, task suite, privileged expert, $\mu$-law tokenizer, and RunPod dataset generation.
+- [phase2_sft_training.md](./phases/phase2_sft_training.md) — Qwen2.5-VL-3B LoRA SFT pipeline, 10-episode overfit gate, multi-checkpoint saving, and HF Hub export.
+- `phase3_closed_loop_eval_dagger.md` *(upcoming)* — Closed-loop MuJoCo benchmark, latency profiling, and Round-1 synthetic DAgger.
+- `phase4_litewing_hardware.md` *(upcoming)* — Safety watchdog, Kreo Owl Lite capture thread, LiteWing CRTP bridge, and room teleop adaptation.

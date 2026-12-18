@@ -1,0 +1,30 @@
+# Secrets & local env
+.env
+.env.*
+!.env.example
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Data, artifacts & RunPod pulls
+outputs/
+runpod_results/
+data_local/
+data_v1/
+*.tar
+*.parquet
+*.mp4
+*.pt
+*.safetensors
+*.ckpt
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
