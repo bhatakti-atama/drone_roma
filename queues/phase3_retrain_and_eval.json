@@ -1,0 +1,16 @@
+{
+  "jobs": [
+    {
+      "name": "phase3_download_dataset",
+      "cmd": "python3 -m data.download_from_hf --repo-id bhataktiAtama/drone-roma-v1 --out-dir data_v1"
+    },
+    {
+      "name": "phase3_retrain_window2_v2",
+      "cmd": "python3 -m train.train_window_sft --base-repo bhataktiAtama/drone-roma-qwen25vl-3b --base-subdir merged_bf16 --data-dir data_v1 --out-dir checkpoints/window_v2 --metrics-out outputs/phase3_retrain_metrics.json --push-repo bhataktiAtama/drone-roma-qwen25vl-3b --push-subdir merged_bf16_v2 --max-steps 900 --no-grad-ckpt --batch-size 4 --grad-accum 4 --lr 1.5e-4 --cruise-keep-prob 0.25"
+    },
+    {
+      "name": "phase3_eval_60ep_v2",
+      "cmd": "python3 -m eval.eval_closed_loop --model-repo checkpoints/window_v2 --subdir merged_bf16_v2 --mode window2 --episodes-per-family 20 --seed-base 900000 --report-out outputs/phase3_eval_report_v2.json --videos-dir outputs/phase3_eval_videos_v2 --max-videos-per-family 3"
+    }
+  ]
+}

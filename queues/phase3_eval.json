@@ -1,0 +1,8 @@
+{
+  "jobs": [
+    {
+      "name": "phase3_eval_90ep",
+      "cmd": "python3 -m eval.eval_closed_loop --model-repo bhataktiAtama/drone-roma-qwen25vl-3b --subdir merged_bf16 --episodes-per-family 30 --seed-base 900000 --report-out outputs/phase3_eval_report.json --videos-dir outputs/phase3_eval_videos --max-videos-per-family 3"
+    }
+  ]
+}

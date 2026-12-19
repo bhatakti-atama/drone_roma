@@ -23,6 +23,7 @@ excludes = [
   "runpod_results/",
   "data_local/",
   "data_v1/",
+  "data_dagger/",
   "checkpoints/",
 ]
 

@@ -1,0 +1,8 @@
+{
+  "jobs": [
+    {
+      "name": "phase3_eval_30ep_v2_fixed_pid",
+      "cmd": "python3 -m eval.eval_closed_loop --model-repo bhataktiAtama/drone-roma-qwen25vl-3b --subdir merged_bf16_v2 --mode window2 --sim-config configs/sim_default.yaml --episodes-per-family 10 --seed-base 900000 --report-out outputs/phase3_eval_report_v2_fixed.json --videos-dir outputs/phase3_eval_videos_v2_fixed --max-videos-per-family 3"
+    }
+  ]
+}

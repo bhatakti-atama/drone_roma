@@ -1,0 +1,20 @@
+{
+  "jobs": [
+    {
+      "name": "phase3_download_dataset",
+      "cmd": "python3 -m data.download_from_hf --repo-id bhataktiAtama/drone-roma-v1 --out-dir data_v1"
+    },
+    {
+      "name": "phase3_collect_dagger_90ep",
+      "cmd": "python3 -m eval.collect_dagger --model-repo bhataktiAtama/drone-roma-qwen25vl-3b --subdir merged_bf16_v2 --sim-config configs/sim_default.yaml --out-dir data_dagger --episodes-per-family 30 --expert-mix-prob 0.15 --seed-base 500000"
+    },
+    {
+      "name": "phase3_train_dagger_v3",
+      "cmd": "python3 -m train.train_window_sft --base-repo bhataktiAtama/drone-roma-qwen25vl-3b --base-subdir merged_bf16_v2 --data-dir data_v1 --dagger-dir data_dagger --dagger-repeat 6 --out-dir checkpoints/window_v3 --metrics-out outputs/phase3_dagger_v3_metrics.json --push-repo bhataktiAtama/drone-roma-qwen25vl-3b --push-subdir merged_bf16_v3 --max-steps 1000 --no-grad-ckpt --batch-size 4 --grad-accum 4 --lr 1.0e-4 --cruise-keep-prob 0.20"
+    },
+    {
+      "name": "phase3_eval_60ep_v3",
+      "cmd": "python3 -m eval.eval_closed_loop --model-repo checkpoints/window_v3 --subdir merged_bf16_v3 --mode window2 --sim-config configs/sim_default.yaml --episodes-per-family 20 --seed-base 900000 --report-out outputs/phase3_eval_report_v3.json --videos-dir outputs/phase3_eval_videos_v3 --max-videos-per-family 3"
+    }
+  ]
+}

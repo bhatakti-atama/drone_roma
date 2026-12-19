@@ -19,8 +19,8 @@ GRAVITY = 9.81
 @dataclass
 class ControllerGains:
     kp_vel_xy: float = 3.2
-    kp_vel_z: float = 6.0
-    ki_vel_z: float = 1.5
+    kp_vel_z: float = 8.0
+    ki_vel_z: float = 14.0
     max_tilt_rad: float = 0.35
     kp_att_rp: float = 0.0040
     kd_att_rp: float = 0.00058
@@ -47,10 +47,14 @@ class CascadedVelocityController:
         self.mass_kg = float(mass_kg)
         self.yaw_drift_rad_s = float(yaw_drift_rad_s)
 
+        self._base_kp_xy = float(c.get("kp_vel_xy", 3.2))
+        self._base_kp_z = float(c.get("kp_vel_z", 8.0))
+        self._base_ki_z = float(c.get("ki_vel_z", 14.0))
+
         self.gains = ControllerGains(
-            kp_vel_xy=float(c.get("kp_vel_xy", 3.2)) * gain_scale,
-            kp_vel_z=float(c.get("kp_vel_z", 6.0)) * gain_scale,
-            ki_vel_z=float(c.get("ki_vel_z", 1.5)) * gain_scale,
+            kp_vel_xy=self._base_kp_xy * gain_scale,
+            kp_vel_z=self._base_kp_z * gain_scale,
+            ki_vel_z=self._base_ki_z * gain_scale,
             max_tilt_rad=float(c.get("max_tilt_rad", 0.35)),
             min_thrust_n=float(c.get("min_thrust_n", 0.05)),
             max_thrust_n=float(c.get("max_thrust_n", 0.35)),
@@ -70,9 +74,9 @@ class CascadedVelocityController:
         if mass_kg is not None:
             self.mass_kg = float(mass_kg)
         if gain_scale is not None:
-            self.gains.kp_vel_xy = 3.2 * float(gain_scale)
-            self.gains.kp_vel_z = 6.0 * float(gain_scale)
-            self.gains.ki_vel_z = 1.5 * float(gain_scale)
+            self.gains.kp_vel_xy = self._base_kp_xy * float(gain_scale)
+            self.gains.kp_vel_z = self._base_kp_z * float(gain_scale)
+            self.gains.ki_vel_z = self._base_ki_z * float(gain_scale)
         if yaw_drift_rad_s is not None:
             self.yaw_drift_rad_s = float(yaw_drift_rad_s)
 
@@ -110,7 +114,7 @@ class CascadedVelocityController:
 
         # 1. Outer velocity loop -> desired world acceleration
         vz_err = vz_d - float(vel_world[2])
-        self.vz_integral = float(np.clip(self.vz_integral + vz_err * dt, -1.5, 1.5))
+        self.vz_integral = float(np.clip(self.vz_integral + vz_err * dt, -0.5, 0.5))
 
         ax_d = self.gains.kp_vel_xy * (vx_d - float(vel_world[0]))
         ay_d = self.gains.kp_vel_xy * (vy_d - float(vel_world[1]))
