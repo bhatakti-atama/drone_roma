@@ -4,6 +4,7 @@ This directory holds the master engineering plan and detailed phase-wise executi
 
 ## Documents
 
+- [PROGRESS.md](./PROGRESS.md) — Current project status, verified benchmarks, cached models/hardware limits, and Phase 4B session handoff.
 - [implementation_plan.md](./implementation_plan.md) — Master architecture, locked decisions, token format, and risk register.
 - [Original Rough Spec](../drone_roma_style_vla_project_spec.md) — Initial project specification.
 
