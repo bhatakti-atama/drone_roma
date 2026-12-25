@@ -31,7 +31,7 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-from data.tokenizer import MuLawActionTokenizer, load_tokenizer_config
+from data.tokenizer import SYSTEM_PROMPT, MuLawActionTokenizer, load_tokenizer_config
 from data.window_dataset import build_window_prompt_ids, extract_memory_milestone
 from eval.eval_closed_loop import _StopOnSubsequence, resolve_model_dir
 from eval.parser import parse_generated_step
@@ -62,6 +62,9 @@ def main() -> None:
         help="Optional per-family counts, e.g. 'go_to_pad:10,obstacle_avoid:35,sequential_2pad:35'",
     )
     parser.add_argument("--expert-mix-prob", type=float, default=0.15, help="Beta probability of stepping expert")
+    parser.add_argument("--backend", type=str, choices=["transformers", "vllm"], default="transformers")
+    parser.add_argument("--dtype", type=str, default="auto")
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.65)
     parser.add_argument("--seed-base", type=int, default=500_000)
     args = parser.parse_args()
 
@@ -78,32 +81,56 @@ def main() -> None:
     max_steps = int(sim_cfg["tasks"]["max_policy_steps"])
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Loading DAgger rollout policy from {model_dir} on {device}...")
-    processor = AutoProcessor.from_pretrained(str(model_dir))
-    try:
-        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-            str(model_dir),
-            torch_dtype=torch.bfloat16,
-            attn_implementation="sdpa",
-            use_kernels=False,
-        )
-    except TypeError:
-        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-            str(model_dir),
-            torch_dtype=torch.bfloat16,
-            attn_implementation="sdpa",
-        )
-    if hasattr(model, "use_kernels"):
-        model.use_kernels = False
-    model.to(device)
-    model.eval()
+    print(f"Loading DAgger rollout policy from {model_dir} on {device} (backend={args.backend})...")
+    vllm_sampling = None
+    if args.backend == "vllm":
+        from vllm import LLM, SamplingParams
 
-    tokenizer = processor.tokenizer
+        processor = None
+        model = LLM(
+            model=str(model_dir),
+            dtype=args.dtype,
+            gpu_memory_utilization=args.gpu_memory_utilization,
+            max_model_len=512,
+            max_num_seqs=1,
+            limit_mm_per_prompt={"image": 2},
+            mm_processor_kwargs={"min_pixels": 28 * 28, "max_pixels": train_w * train_h},
+            trust_remote_code=False,
+        )
+        vllm_sampling = SamplingParams(
+            temperature=0.0,
+            max_tokens=56,
+            stop=["</act>"],
+            include_stop_str_in_output=True,
+        )
+        tokenizer = model.get_tokenizer()
+        merge_sq = 4
+    else:
+        processor = AutoProcessor.from_pretrained(str(model_dir))
+        try:
+            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                str(model_dir),
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+                use_kernels=False,
+            )
+        except TypeError:
+            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                str(model_dir),
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+            )
+        if hasattr(model, "use_kernels"):
+            model.use_kernels = False
+        model.to(device)
+        model.eval()
+        tokenizer = processor.tokenizer
+        merge_sq = int(getattr(processor.image_processor, "merge_size", 2)) ** 2
+
     vision_start_id = int(tokenizer.convert_tokens_to_ids("<|vision_start|>"))
     image_pad_id = int(tokenizer.convert_tokens_to_ids("<|image_pad|>"))
     vision_end_id = int(tokenizer.convert_tokens_to_ids("<|vision_end|>"))
     stop_act_end = list(tokenizer.encode("</act>", add_special_tokens=False))
-    merge_sq = int(getattr(processor.image_processor, "merge_size", 2)) ** 2
 
     out_dir = Path(args.out_dir)
     shards_dir = out_dir / "shards"
@@ -181,30 +208,44 @@ def main() -> None:
                             policy_milestones.append(ms_ex)
                     else:
                         frames_pair = [prev_pil if prev_pil is not None else pil_im, pil_im]
-                        vis = processor.image_processor(images=frames_pair, return_tensors="pt")
-                        pv = vis["pixel_values"].to(device=device, dtype=torch.bfloat16)
-                        grid = vis["image_grid_thw"].to(device=device)
-                        tpf = int(int(grid[0, 0]) * int(grid[0, 1]) * int(grid[0, 2])) // merge_sq
-                        vision_ids = [vision_start_id] + [image_pad_id] * tpf + [vision_end_id]
-                        prompt_ids = build_window_prompt_ids(
-                            instruction=task.instruction,
-                            past_milestones=prompt_milestones,
-                            encode_text=lambda s: list(tokenizer.encode(s, add_special_tokens=False)),
-                            vision_placeholder_ids=vision_ids,
-                        )
-                        input_ids = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-                        prompt_len = int(input_ids.shape[1])
-                        out_ids = model.generate(
-                            input_ids=input_ids,
-                            pixel_values=pv,
-                            image_grid_thw=grid,
-                            max_new_tokens=56,
-                            do_sample=False,
-                            use_cache=True,
-                            stopping_criteria=StoppingCriteriaList([_StopOnSubsequence(stop_act_end, prompt_len)]),
-                            pad_token_id=int(tokenizer.eos_token_id),
-                        )
-                        gen_ids = out_ids[0, prompt_len:].tolist()
+                        if args.backend == "vllm":
+                            mem_str = " | ".join(prompt_milestones[-3:]) if prompt_milestones else "None"
+                            prompt_str = (
+                                f"{SYSTEM_PROMPT}\nTask: {task.instruction}\nMemory: {mem_str}\n"
+                                "<|vision_start|><|image_pad|><|vision_end|>"
+                                "<|vision_start|><|image_pad|><|vision_end|>"
+                            )
+                            outputs = model.generate(
+                                {"prompt": prompt_str, "multi_modal_data": {"image": frames_pair}},
+                                sampling_params=vllm_sampling,
+                                use_tqdm=False,
+                            )
+                            gen_ids = list(outputs[0].outputs[0].token_ids)
+                        else:
+                            vis = processor.image_processor(images=frames_pair, return_tensors="pt")
+                            pv = vis["pixel_values"].to(device=device, dtype=torch.bfloat16)
+                            grid = vis["image_grid_thw"].to(device=device)
+                            tpf = int(int(grid[0, 0]) * int(grid[0, 1]) * int(grid[0, 2])) // merge_sq
+                            vision_ids = [vision_start_id] + [image_pad_id] * tpf + [vision_end_id]
+                            prompt_ids = build_window_prompt_ids(
+                                instruction=task.instruction,
+                                past_milestones=prompt_milestones,
+                                encode_text=lambda s: list(tokenizer.encode(s, add_special_tokens=False)),
+                                vision_placeholder_ids=vision_ids,
+                            )
+                            input_ids = torch.tensor([prompt_ids], dtype=torch.long, device=device)
+                            prompt_len = int(input_ids.shape[1])
+                            out_ids = model.generate(
+                                input_ids=input_ids,
+                                pixel_values=pv,
+                                image_grid_thw=grid,
+                                max_new_tokens=56,
+                                do_sample=False,
+                                use_cache=True,
+                                stopping_criteria=StoppingCriteriaList([_StopOnSubsequence(stop_act_end, prompt_len)]),
+                                pad_token_id=int(tokenizer.eos_token_id),
+                            )
+                            gen_ids = out_ids[0, prompt_len:].tolist()
                         parsed = parse_generated_step(
                             gen_ids,
                             decode_text=lambda ids: tokenizer.decode(ids, skip_special_tokens=False),

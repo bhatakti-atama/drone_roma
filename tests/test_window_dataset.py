@@ -8,7 +8,8 @@ import numpy as np
 
 from data.dataset import DroneEpisodeCollator
 from data.tokenizer import MuLawActionTokenizer
-from data.window_dataset import DroneWindowDataset, extract_memory_milestone
+from data.window_dataset import DroneWindowDataset, apply_consistent_visual_aug, extract_memory_milestone
+from PIL import Image
 from tests.test_dataset import _MockProcessor, _make_mini_dataset
 
 
@@ -55,3 +56,13 @@ def test_window_dataset_has_no_past_actions_and_two_frames(tmp_path: Path) -> No
     batch = collator([ds[0], ds[2]])
     assert batch["input_ids"].shape[0] == 2
     assert batch["image_grid_thw"].shape == (4, 3)
+
+
+def test_consistent_visual_aug_preserves_shape_and_pair_consistency() -> None:
+    im = Image.fromarray(np.full((196, 336, 3), 140, dtype=np.uint8))
+    rng = np.random.default_rng(123)
+    out0, out1 = apply_consistent_visual_aug([im, im.copy()], rng)
+    assert out0.size == (336, 196)
+    assert out1.size == (336, 196)
+    # Identical inputs must receive identical augmentation across the 2-frame pair
+    assert np.array_equal(np.asarray(out0), np.asarray(out1))

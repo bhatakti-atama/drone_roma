@@ -1,0 +1,16 @@
+{
+  "jobs": [
+    {
+      "name": "phase4_download_dataset",
+      "cmd": "python3 -m data.download_from_hf --repo-id bhataktiAtama/drone-roma-v1 --out-dir data_v1"
+    },
+    {
+      "name": "phase4_quantize_awq_v4",
+      "cmd": "python3 -m deploy.quantize_awq --base-repo bhataktiAtama/drone-roma-qwen25vl-3b --base-subdir merged_bf16_v4 --scheme W4A16 --data-dir data_v1 --out-dir checkpoints/awq_v4/merged_awq_w4a16_v4 --push-repo bhataktiAtama/drone-roma-qwen25vl-3b --push-subdir merged_awq_w4a16_v4 --num-calib 64 --metrics-out outputs/phase4_quantize_metrics.json"
+    },
+    {
+      "name": "phase4_eval_60ep_vllm_awq",
+      "cmd": "python3 -m eval.eval_closed_loop --model-repo checkpoints/awq_v4 --subdir merged_awq_w4a16_v4 --mode window2 --backend vllm --dtype half --think-logit-bias 1.0 --gpu-memory-utilization 0.65 --sim-config configs/sim_default.yaml --episodes-per-family 20 --seed-base 900000 --report-out outputs/phase4_eval_report_awq_v4.json --videos-dir outputs/phase4_eval_videos_awq_v4 --max-videos-per-family 2"
+    }
+  ]
+}

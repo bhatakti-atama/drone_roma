@@ -95,7 +95,7 @@ def resolve_model_dir(model_ref: str, subdir: str, cache_dir: Path) -> Path:
 
 @torch.no_grad()
 def run_closed_loop_episode(
-    model: Qwen2_5_VLForConditionalGeneration,
+    model: Any,
     processor: Any,
     action_tok: MuLawActionTokenizer,
     env: DroneRoomEnv,
@@ -106,6 +106,8 @@ def run_closed_loop_episode(
     train_h: int,
     device: torch.device,
     mode: str = "window2",
+    backend: str = "transformers",
+    vllm_sampling: Any = None,
     record_video: bool = False,
 ) -> tuple[dict[str, Any], list[np.ndarray]]:
     rng = np.random.default_rng(ep_seed)
@@ -113,12 +115,16 @@ def run_closed_loop_episode(
     obs = env.reset(layout=task.layout, seed=ep_seed)
     monitor = TaskMonitor(cfg, task)
 
-    tokenizer = processor.tokenizer
+    tokenizer = model.get_tokenizer() if backend == "vllm" else processor.tokenizer
     vision_start_id = int(tokenizer.convert_tokens_to_ids("<|vision_start|>"))
     image_pad_id = int(tokenizer.convert_tokens_to_ids("<|image_pad|>"))
     vision_end_id = int(tokenizer.convert_tokens_to_ids("<|vision_end|>"))
     stop_act_end = list(tokenizer.encode("</act>", add_special_tokens=False))
-    merge_sq = int(getattr(processor.image_processor, "merge_size", 2)) ** 2
+    merge_sq = (
+        int(getattr(processor.image_processor, "merge_size", 2)) ** 2
+        if processor is not None
+        else 4
+    )
 
     # Initialize interleaved token stream or 2-frame + <think>-memory state
     history_ids: list[int] = list(
@@ -155,48 +161,64 @@ def run_closed_loop_episode(
         t0 = time.perf_counter()
         pil_im = Image.fromarray(rgb).resize((train_w, train_h), Image.Resampling.BILINEAR)
 
-        if mode == "window2":
+        if backend == "vllm":
             frames_pair = [prev_pil if prev_pil is not None else pil_im, pil_im]
-            vis = processor.image_processor(images=frames_pair, return_tensors="pt")
-            pixel_values = vis["pixel_values"].to(device=device, dtype=torch.bfloat16)
-            image_grid_thw = vis["image_grid_thw"].to(device=device)
-            tokens_per_frame = int(
-                int(image_grid_thw[0, 0]) * int(image_grid_thw[0, 1]) * int(image_grid_thw[0, 2])
-            ) // merge_sq
-            vision_ids = [vision_start_id] + [image_pad_id] * tokens_per_frame + [vision_end_id]
-            prompt_ids = build_window_prompt_ids(
-                instruction=task.instruction,
-                past_milestones=past_thinks,
-                encode_text=lambda s: list(tokenizer.encode(s, add_special_tokens=False)),
-                vision_placeholder_ids=vision_ids,
+            mem_str = " | ".join(past_thinks[-3:]) if past_thinks else "None"
+            prompt_str = (
+                f"{SYSTEM_PROMPT}\nTask: {task.instruction}\nMemory: {mem_str}\n"
+                "<|vision_start|><|image_pad|><|vision_end|>"
+                "<|vision_start|><|image_pad|><|vision_end|>"
             )
-            input_ids = torch.tensor([prompt_ids], dtype=torch.long, device=device)
+            outputs = model.generate(
+                {"prompt": prompt_str, "multi_modal_data": {"image": frames_pair}},
+                sampling_params=vllm_sampling,
+                use_tqdm=False,
+            )
+            gen_ids = list(outputs[0].outputs[0].token_ids)
             prev_pil = pil_im
         else:
-            vis = processor.image_processor(images=[pil_im], return_tensors="pt")
-            pv = vis["pixel_values"]
-            grid = vis["image_grid_thw"]
-            tokens_per_frame = int(int(grid[0, 0]) * int(grid[0, 1]) * int(grid[0, 2])) // merge_sq
-            history_pixels.append(pv)
-            history_grids.append(grid)
-            history_ids.extend([vision_start_id] + [image_pad_id] * tokens_per_frame + [vision_end_id])
-            input_ids = torch.tensor([history_ids], dtype=torch.long, device=device)
-            pixel_values = torch.cat(history_pixels, dim=0).to(device=device, dtype=torch.bfloat16)
-            image_grid_thw = torch.cat(history_grids, dim=0).to(device=device)
+            if mode == "window2":
+                frames_pair = [prev_pil if prev_pil is not None else pil_im, pil_im]
+                vis = processor.image_processor(images=frames_pair, return_tensors="pt")
+                pixel_values = vis["pixel_values"].to(device=device, dtype=torch.bfloat16)
+                image_grid_thw = vis["image_grid_thw"].to(device=device)
+                tokens_per_frame = int(
+                    int(image_grid_thw[0, 0]) * int(image_grid_thw[0, 1]) * int(image_grid_thw[0, 2])
+                ) // merge_sq
+                vision_ids = [vision_start_id] + [image_pad_id] * tokens_per_frame + [vision_end_id]
+                prompt_ids = build_window_prompt_ids(
+                    instruction=task.instruction,
+                    past_milestones=past_thinks,
+                    encode_text=lambda s: list(tokenizer.encode(s, add_special_tokens=False)),
+                    vision_placeholder_ids=vision_ids,
+                )
+                input_ids = torch.tensor([prompt_ids], dtype=torch.long, device=device)
+                prev_pil = pil_im
+            else:
+                vis = processor.image_processor(images=[pil_im], return_tensors="pt")
+                pv = vis["pixel_values"]
+                grid = vis["image_grid_thw"]
+                tokens_per_frame = int(int(grid[0, 0]) * int(grid[0, 1]) * int(grid[0, 2])) // merge_sq
+                history_pixels.append(pv)
+                history_grids.append(grid)
+                history_ids.extend([vision_start_id] + [image_pad_id] * tokens_per_frame + [vision_end_id])
+                input_ids = torch.tensor([history_ids], dtype=torch.long, device=device)
+                pixel_values = torch.cat(history_pixels, dim=0).to(device=device, dtype=torch.bfloat16)
+                image_grid_thw = torch.cat(history_grids, dim=0).to(device=device)
 
-        prompt_len = int(input_ids.shape[1])
-        stopping = StoppingCriteriaList([_StopOnSubsequence(stop_act_end, prompt_len)])
-        out_ids = model.generate(
-            input_ids=input_ids,
-            pixel_values=pixel_values,
-            image_grid_thw=image_grid_thw,
-            max_new_tokens=56,
-            do_sample=False,
-            use_cache=True,
-            stopping_criteria=stopping,
-            pad_token_id=int(tokenizer.eos_token_id),
-        )
-        gen_ids = out_ids[0, prompt_len:].tolist()
+            prompt_len = int(input_ids.shape[1])
+            stopping = StoppingCriteriaList([_StopOnSubsequence(stop_act_end, prompt_len)])
+            out_ids = model.generate(
+                input_ids=input_ids,
+                pixel_values=pixel_values,
+                image_grid_thw=image_grid_thw,
+                max_new_tokens=56,
+                do_sample=False,
+                use_cache=True,
+                stopping_criteria=stopping,
+                pad_token_id=int(tokenizer.eos_token_id),
+            )
+            gen_ids = out_ids[0, prompt_len:].tolist()
         latency_ms = (time.perf_counter() - t0) * 1000.0
         latencies_ms.append(latency_ms)
 
@@ -261,6 +283,15 @@ def main() -> None:
     parser.add_argument("--model-repo", type=str, default="bhataktiAtama/drone-roma-qwen25vl-3b")
     parser.add_argument("--subdir", type=str, default="merged_bf16_v2")
     parser.add_argument("--mode", type=str, choices=["window2", "full"], default="window2")
+    parser.add_argument("--backend", type=str, choices=["transformers", "vllm"], default="transformers")
+    parser.add_argument("--dtype", type=str, default="auto", help="vLLM dtype (auto/half/bfloat16)")
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.65)
+    parser.add_argument(
+        "--think-logit-bias",
+        type=float,
+        default=1.0,
+        help="vLLM logit bias on '<th' (13708) to compensate for vLLM vs SDPA shift",
+    )
     parser.add_argument("--sim-config", type=str, default=None, help="Override sim_default.yaml")
     parser.add_argument("--cache-dir", type=str, default="checkpoints/eval_model")
     parser.add_argument("--episodes-per-family", type=int, default=30)
@@ -283,25 +314,48 @@ def main() -> None:
     train_h = int(sim_cfg["camera"]["train_height"])
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Loading merged model from {model_dir} on {device} (res={train_w}x{train_h})...")
-    processor = AutoProcessor.from_pretrained(str(model_dir))
-    try:
-        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-            str(model_dir),
-            torch_dtype=torch.bfloat16,
-            attn_implementation="sdpa",
-            use_kernels=False,
+    print(f"Loading merged model from {model_dir} on {device} (backend={args.backend}, res={train_w}x{train_h})...")
+    vllm_sampling = None
+    if args.backend == "vllm":
+        from vllm import LLM, SamplingParams
+
+        processor = None
+        model = LLM(
+            model=str(model_dir),
+            dtype=args.dtype,
+            gpu_memory_utilization=args.gpu_memory_utilization,
+            max_model_len=512,
+            max_num_seqs=1,
+            limit_mm_per_prompt={"image": 2},
+            mm_processor_kwargs={"min_pixels": 28 * 28, "max_pixels": train_w * train_h},
+            trust_remote_code=False,
         )
-    except TypeError:
-        model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-            str(model_dir),
-            torch_dtype=torch.bfloat16,
-            attn_implementation="sdpa",
+        vllm_sampling = SamplingParams(
+            temperature=0.0,
+            max_tokens=56,
+            stop=["</act>"],
+            include_stop_str_in_output=True,
+            logit_bias={13708: args.think_logit_bias} if args.think_logit_bias != 0.0 else None,
         )
-    if hasattr(model, "use_kernels"):
-        model.use_kernels = False
-    model.to(device)
-    model.eval()
+    else:
+        processor = AutoProcessor.from_pretrained(str(model_dir))
+        try:
+            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                str(model_dir),
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+                use_kernels=False,
+            )
+        except TypeError:
+            model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                str(model_dir),
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+            )
+        if hasattr(model, "use_kernels"):
+            model.use_kernels = False
+        model.to(device)
+        model.eval()
 
     videos_dir = Path(args.videos_dir)
     videos_dir.mkdir(parents=True, exist_ok=True)
@@ -330,6 +384,8 @@ def main() -> None:
                     train_h=train_h,
                     device=device,
                     mode=args.mode,
+                    backend=args.backend,
+                    vllm_sampling=vllm_sampling,
                     record_video=want_vid,
                 )
                 all_results.append(res)

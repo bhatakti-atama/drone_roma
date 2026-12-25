@@ -17,7 +17,7 @@ from typing import Any, BinaryIO, Callable
 
 import numpy as np
 import pyarrow.parquet as pq
-from PIL import Image
+from PIL import Image, ImageEnhance, ImageFilter
 
 from data.dataset import _build_tar_offset_index
 from data.tokenizer import SYSTEM_PROMPT, MuLawActionTokenizer
@@ -85,6 +85,65 @@ def build_window_target_ids(
     return target
 
 
+def apply_consistent_visual_aug(
+    frames: list[Image.Image],
+    rng: np.random.Generator,
+) -> list[Image.Image]:
+    """Apply identical real-webcam visual augmentations to a 2-frame window.
+
+    Keeps brightness, contrast, color/white-balance, blur, and slight crop
+    identical across (frame_{t-1}, frame_t) so inter-frame motion cues stay exact.
+    """
+    b_fac = float(rng.uniform(0.75, 1.25))
+    c_fac = float(rng.uniform(0.80, 1.25))
+    s_fac = float(rng.uniform(0.80, 1.25))
+    # Subtle warm/cool white-balance channel gains
+    r_gain = float(rng.uniform(0.92, 1.08))
+    g_gain = float(rng.uniform(0.95, 1.05))
+    b_gain = float(rng.uniform(0.92, 1.08))
+    do_blur = float(rng.random()) < 0.30
+    blur_r = float(rng.uniform(0.4, 1.1)) if do_blur else 0.0
+    do_jpeg = float(rng.random()) < 0.35
+    jpeg_q = int(rng.integers(55, 88)) if do_jpeg else 92
+    do_crop = float(rng.random()) < 0.40
+    crop_frac = float(rng.uniform(0.01, 0.035)) if do_crop else 0.0
+    crop_ox = float(rng.uniform(0.0, 1.0)) if do_crop else 0.5
+    crop_oy = float(rng.uniform(0.0, 1.0)) if do_crop else 0.5
+
+    out: list[Image.Image] = []
+    for im in frames:
+        w, h = im.size
+        aug = im
+        if do_crop:
+            dx = int(round(w * crop_frac))
+            dy = int(round(h * crop_frac))
+            x0 = int(round(dx * crop_ox))
+            y0 = int(round(dy * crop_oy))
+            aug = aug.crop((x0, y0, w - (dx - x0), h - (dy - y0))).resize(
+                (w, h), Image.Resampling.BILINEAR
+            )
+        aug = ImageEnhance.Brightness(aug).enhance(b_fac)
+        aug = ImageEnhance.Contrast(aug).enhance(c_fac)
+        aug = ImageEnhance.Color(aug).enhance(s_fac)
+
+        arr = np.asarray(aug, dtype=np.float32)
+        arr[..., 0] = np.clip(arr[..., 0] * r_gain, 0.0, 255.0)
+        arr[..., 1] = np.clip(arr[..., 1] * g_gain, 0.0, 255.0)
+        arr[..., 2] = np.clip(arr[..., 2] * b_gain, 0.0, 255.0)
+        aug = Image.fromarray(arr.astype(np.uint8))
+
+        if do_blur:
+            aug = aug.filter(ImageFilter.GaussianBlur(radius=blur_r))
+        if do_jpeg:
+            buf = io.BytesIO()
+            aug.save(buf, format="JPEG", quality=jpeg_q)
+            buf.seek(0)
+            with Image.open(buf) as reloaded:
+                aug = reloaded.convert("RGB")
+        out.append(aug)
+    return out
+
+
 class DroneWindowDataset(_TorchDataset):
     """Stratified 2-frame + <think>-memory dataset backed by zero-unpack WebDataset tars."""
 
@@ -98,6 +157,7 @@ class DroneWindowDataset(_TorchDataset):
         train_height: int = 196,
         cruise_keep_prob: float = 0.25,
         milestone_repeat: int = 1,
+        visual_aug: bool = False,
         max_episodes: int | None = None,
         seed: int = 42,
     ) -> None:
@@ -108,6 +168,8 @@ class DroneWindowDataset(_TorchDataset):
         self.action_tokenizer = action_tokenizer
         self.train_width = int(train_width)
         self.train_height = int(train_height)
+        self.visual_aug = bool(visual_aug)
+        self._aug_rng = np.random.default_rng(seed + 997)
 
         self.vision_start_id = int(self.tokenizer.convert_tokens_to_ids("<|vision_start|>"))
         self.image_pad_id = int(self.tokenizer.convert_tokens_to_ids("<|image_pad|>"))
@@ -207,6 +269,8 @@ class DroneWindowDataset(_TorchDataset):
             self._load_frame(s["shard"], s["ep_key"], s["prev_idx"]),
             self._load_frame(s["shard"], s["ep_key"], s["step_idx"]),
         ]
+        if self.visual_aug:
+            frames = apply_consistent_visual_aug(frames, self._aug_rng)
         vis = self.processor.image_processor(images=frames, return_tensors="pt")
         pixel_values = vis["pixel_values"]
         image_grid_thw = vis["image_grid_thw"]

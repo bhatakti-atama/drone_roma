@@ -71,6 +71,7 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=1.5e-4)
     parser.add_argument("--cruise-keep-prob", type=float, default=0.25)
     parser.add_argument("--milestone-repeat", type=int, default=1, help="Upsample factor for transition milestones")
+    parser.add_argument("--visual-aug", action="store_true", help="Apply consistent real-webcam visual augmentations")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -134,6 +135,7 @@ def main() -> None:
         action_tokenizer=action_tok,
         cruise_keep_prob=args.cruise_keep_prob,
         milestone_repeat=args.milestone_repeat,
+        visual_aug=args.visual_aug,
         seed=args.seed,
     )
     if args.dagger_dir and Path(args.dagger_dir).exists():
@@ -144,6 +146,7 @@ def main() -> None:
             action_tokenizer=action_tok,
             cruise_keep_prob=1.0,  # Keep 100% of on-policy DAgger recovery steps!
             milestone_repeat=max(1, min(3, args.milestone_repeat)),
+            visual_aug=args.visual_aug,
             seed=args.seed + 7,
         )
         print(
@@ -297,7 +300,7 @@ def main() -> None:
             repo_type="model",
             folder_path=str(out_dir),
             path_in_repo=args.push_subdir,
-            commit_message="Upload Drone ROMA v2 (anti-copycat 2-frame + <think>-memory SFT)",
+            commit_message=f"Upload Drone ROMA {args.push_subdir} (2-frame + milestone-Memory SFT)",
         )
         print(f"Upload complete: https://huggingface.co/{args.push_repo}")
 

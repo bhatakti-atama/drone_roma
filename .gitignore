@@ -5,6 +5,7 @@
 
 # Python / uv
 .venv/
+.venv-vllm/
 __pycache__/
 *.py[cod]
 *$py.class
