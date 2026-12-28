@@ -25,3 +25,13 @@
 ## 5. Pair-Consistent Visual Augmentations + Zero-Dependency Web HUD
 - **Sim-to-real augs:** In `data/window_dataset.py` (`apply_consistent_visual_aug`), brightness, contrast, white-balance, blur, JPEG quality, and slight crop are applied **identically across `(frame_{t-1}, frame_t)`** so inter-frame velocity cues stay exact.
 - **Headless OpenCV conflict:** `vllm` pulls in `opencv-python-headless`, disabling `cv2.imshow`. Serving an MJPEG HUD via `FastAPI` + `uvicorn` (`deploy/webcam_arrow_demo.py`, `http://127.0.0.1:8765`) works cleanly on Wayland/COSMIC with zero GUI backend conflicts.
+
+---
+
+## 6. Part B-1 — LiteWing ESP32-S3 CRTP/UDP & Physical Hover Calibration Lessons
+
+- **`cflib 0.1.34` UDP driver vs. ESP-Drone firmware:** Standard `cflib` omits the trailing modulo-256 checksum byte expected by ESP-Drone/LiteWing and requires an explicit port (`udp://192.168.43.42:2390`). An in-memory runtime patch (`install_esp_udp_checksum_patch` in `deploy/litewing_transport.py`) keeps the fix version-controlled without mutating `site-packages`.
+- **`sys.canfly == 0` quirk:** LiteWing's ESP-Drone firmware leaves `sys.canfly = 0` permanently even when `sys.armed = 1` and ready to fly; gate preflight on `sys.armed == 1` and battery voltage instead.
+- **1S LiPo startup brownout & sag debounce:** Jumping motors `0 → 36,000` PWM in one step caused voltage sag `< 2.9 V` and ESP32-S3 brownout reboots (resetting RAM PID caps). Adding a **0.5 s level `soft_spool_up(8000 → 26000)`** + **1.5 s debounced critical battery threshold (`< 3.05 V`)** eliminated brownouts and false liftoff aborts.
+- **Optical flow floor texture & prop-wash:** Plain white boards blind the PMW3901 (`30° × 30°` FOV), and loose woven mats ripple under prop-wash (tricking optical flow into chasing the moving mat). A **10 cm black electrical-tape grid** taped flat onto the board gave rock-solid lock (`+0.002 m/s` X drift, `-0.011 m/s` Y drift, `±1.38 cm` height hold).
+- **30 Hz flight CSV logging + 8BitDo Pro 2 wireless kill-switch:** Logging 20/30 Hz telemetry to `outputs/flight_logs/` immediately isolated thrust overshoot (`43000 → 40500`) and bracketed exact hover trim `(-0.04, -0.10)`. Using an 8BitDo Pro 2 in **X-Input mode** (`/dev/input/js0`, zero extra deps) with explicit `Y`-button save (no exit auto-save) and Bluetooth-disconnect auto-land made tuning fast and safe away from a wired keyboard.

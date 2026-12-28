@@ -94,4 +94,42 @@ Buy **LiteWing + PMW3901 Optical-Flow / VL53L1X ToF deck + 2–3 extra 1S LiPo b
   * `merged_w8a16_v5` (`4.79 GiB`): crashed at `0.72` (faulty upper VRAM bank); ran `300/300` with `0` crashes at `0.62` (`182.5 ms` / `5.5 Hz`, `2/300` determinism mismatches).
 * **Live Kreo Owl Lite Real-Room HUD (`deploy/webcam_arrow_demo.py`):** Verified live at `http://127.0.0.1:8765` with both `merged_awq_w4a16_v4` and `merged_w8a16_v5` on real colored paper pads.
 * **Lessons Learned:** [phase4_lessons.md](../lessons/phase4_lessons.md).
-* **Next Branch (`phase4b-litewing-flight`):** Part B physical LiteWing CRTP/UDP bring-up, hard safety watchdog, and real-room flight tests.
+## 6. Part B-1 Results — Physical LiteWing Calibration & Safety Bring-Up (COMPLETED)
+
+* **Branch:** `phase4b-litewing-flight` (`27/27` pytest passing in `.venv`).
+* **Implemented Modules:**
+  * `configs/litewing_calibration.yaml` — Locked flight calibration (`udp://192.168.43.42:2390`, `esp_udp_checksum: true`, `max_vx/vy = 0.25 m/s`, `max_vz = 0.15 m/s`, `firmware_rp_limit_deg = 12.0`, `firmware_xy_vel_max_ms = 0.30`, `firmware_vel_xy_ki = 1.5`, `firmware_thrust_base = 40500`, `imu_level_offset_deg = (+3.0°, -1.2°)`, `hover_trim_ms = (-0.04, -0.10)`).
+  * `deploy/safety.py` — Deterministic `SafetyWatchdog` (latched kill-switch, `NaN`/timeout hover → auto-land after 3 misses, `1.5 s` debounced critical battery guard `< 3.05 V`, velocity clamps, altitude geofence `0.20–1.00 m`, VLA camera-world → LiteWing body-frame transform).
+  * `deploy/litewing_transport.py` — `cflib 0.1.34` CRTP/UDP wrapper with in-memory **ESP-Drone mod-256 UDP checksum shim**, TOC-aware 20 Hz telemetry logging (`vbat`, `rpy`, `thrust`, `zrange`, `stateEstimate.xyz/vx/vy`, `motion.deltaX/Y`), firmware safety cap uploader, and 0.5 s level soft-start motor spool-up (`soft_spool_up`) to prevent 1S LiPo brownout reboots.
+  * `deploy/gamepad.py` — Zero-dependency Linux `/dev/input/js0` driver for **8BitDo Pro 2 (X-Input)** with deadzone + quadratic expo (`2.0`), fine `±0.01 m/s` D-Pad trim, 1-button `Y` stable-hover snapshot save, `Start` arm, `B` auto-land, `L1`/`R1`/`A` instant kill, and automatic Bluetooth-disconnect auto-land failsafe.
+  * `deploy/calibrate_litewing.py` — 3-mode calibration CLI (`probe`, `hover`, `teleop`) with automatic 30 Hz CSV flight logging (`outputs/flight_logs/`).
+* **Arena & Verified Hover Benchmark (`flight_hover_20261228_175905.csv`):**
+  * Prop-wash-proof **10 cm black electrical tape grid** on elevated white bed board (`PMW3901` optical flow lock + `VL53L1X` ToF laser verified).
+  * **X Drift:** `+0.002 m/s` (`2 mm/s`, span `7.6 cm`) | **Y Drift:** `-0.011 m/s` (`1.1 cm/s`, span `9.9 cm`).
+  * **Altitude Hold:** `0.370 m ± 1.38 cm` | **Attitude:** `roll +0.54° ± 0.21°`, `pitch +0.29° ± 0.28°`, `yaw +1.27°/s`.
+  * **Sustained Flight:** Up to `21.2 s` continuous hover (`flight_hover_20261228_175709.csv`) with clean `B` auto-land.
+
+---
+
+## 7. Part B-2 Plan — Autonomous VLA Flight Bridge & Real-Room Eval (NEXT)
+
+### Step 1: Arena & Visual Marker Setup (5 min, Hardware)
+* Attach a tiny, lightweight **high-contrast magenta top marker** (tape/paper dot) to LiteWing's top center so it matches the MuJoCo visual marker without affecting CG or balance.
+* Tape **2–3 colored paper landing pads** (red, green, yellow, blue; ~`25×25 cm`) flat on the black-tape grid well inside the `~30 cm` edge safety margin.
+* Mount **Kreo Owl Lite** (`/dev/video0`) ~`2.0–2.4 m` from arena center at ~`28–35°` downward tilt, lock manual exposure (`v4l2-ctl`), and verify full arena visibility with clear cast shadows.
+
+### Step 2: *(Optional, ~5 min Colab Pro)* Export `merged_awq_w4a16_v5`
+* Quantize `merged_bf16_v5` → **`merged_awq_w4a16_v5`** (`--scheme W4A16`, `~3.4 GiB`) so physical flight gets BOTH `v5`'s `--visual-aug` + `90%` `obstacle_avoid` AND RTX 3080 `7.8 Hz` / `0`-bit-flip stability. *(Fallback: use cached `merged_awq_w4a16_v4` immediately.)*
+
+### Step 3: Build `deploy/litewing_bridge.py` (3-Thread Autonomous VLA Controller)
+* **Thread 1 — Camera Grabber (30 Hz):** Continuous Kreo Owl Lite capture (`1280×720` → `448×252` → `336×196` latest-frame ring buffer).
+* **Thread 2 — VLA Inference (6 Hz):** Queries local RTX 3080 `vLLM` (`--gpu-memory-utilization 0.68`, `--think-logit-bias 1.0`, `merged_awq_w4a16_v5` or `v4`) on `(frame_{t-1}, frame_t)` + milestone `Memory:`, decodes 5-step `[vx, vy, vz, vyaw]` chunk via `eval/parser.py`, and feeds `SafetyWatchdog.guard_vla_command(...)`.
+* **Thread 3 — CRTP Control & Safety Loop (30 Hz):** Reuses `LiteWingClient` + `SafetyWatchdog` + `LinuxGamepad` (8BitDo Pro 2 wireless dead-man / `L1`/`R1`/`A` instant kill / `B` auto-land / `Start` arm & engage VLA) + `configs/litewing_calibration.yaml` trim & firmware caps.
+* **Live Web HUD + Recorder:** Serves MJPEG HUD at `http://127.0.0.1:8765` (predicted arrow, `<think>`, `Memory:`, battery, `zrange`, latency, task selector) and saves synchronized 30 Hz flight CSV + HUD MP4 video per trial.
+* **Unit Tests (`tests/test_bridge.py`):** Mocked camera + mocked VLM + mocked `LiteWingClient` verifying 6 Hz chunk handoff, timeout hover fallback, kill-switch latency, and `--dry-run` unarmed mode.
+
+### Step 4: Incremental Autonomous Flight Ladder
+1. **Dry-Run (`--dry-run`, motors OFF):** Hold LiteWing by hand over the taped bed arena and confirm HUD velocity arrows point cleanly toward each selected colored pad and brake to `~0 m/s` over the pad.
+2. **Stage 1 (`--max-speed 0.15`):** Single-pad `go_to_pad` short hop (`~50 cm`) over the taped grid with 8BitDo kill-switch in hand.
+3. **Stage 2 (`--max-speed 0.20–0.25`):** Full-arena `go_to_pad` (10 trials across red/green/yellow/blue pads) and `obstacle_avoid` (cardboard box detour).
+4. **Stage 3 *(Only If Zero-Shot < 80%)*:** Build `deploy/record_real_demos.py` (8BitDo teleop + Kreo Owl Lite WebDataset recorder), collect 50–100 real-room clips, and run a 20-min Colab Pro sim+real co-training pass (`10×` real + `data_v1`).

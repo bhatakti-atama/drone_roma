@@ -1,0 +1,47 @@
+connection:
+  uri: udp://192.168.43.42:2390
+  port: 2390
+  esp_udp_checksum: true
+  control_rate_hz: 30
+safety:
+  max_vx_ms: 0.25
+  max_vy_ms: 0.25
+  max_vz_ms: 0.15
+  max_vyaw_rad_s: 0.35
+  yaw_locked: true
+  min_z_m: 0.2
+  max_z_m: 1.0
+  default_hover_z_m: 0.4
+  inference_timeout_s: 0.25
+  max_consecutive_misses: 3
+  auto_land_descent_ms: 0.15
+  min_preflight_battery_v: 3.7
+  warn_battery_v: 3.35
+  critical_battery_v: 3.05
+  critical_battery_hold_s: 1.5
+  firmware_rp_limit_deg: 12.0
+  firmware_xy_vel_max_ms: 0.3
+  firmware_z_vel_max_ms: 0.3
+  firmware_vel_xy_ki: 1.5
+  firmware_thrust_base: 40500
+calibration:
+  takeoff_facing_away_from_camera: true
+  axis_signs:
+    body_vx_from_vla_vy: 1.0
+    body_vy_from_vla_vx: -1.0
+    body_vz_from_vla_vz: 1.0
+    body_vyaw_from_vla_vyaw: 1.0
+  velocity_scale:
+    vx: 1.0
+    vy: 1.0
+    vz: 1.0
+  hover_trim_ms:
+    body_vx: -0.04
+    body_vy: -0.1
+  imu_level_offset_deg:
+    roll: 3.0
+    pitch: -1.2
+  tof_ground_offset_m: 0.0
+  flow_verified: true
+  calibrated_at: '2026-12-28T12:29:13+00:00'
+  calibrated_hover_thrust: 42000
