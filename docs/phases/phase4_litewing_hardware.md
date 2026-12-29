@@ -98,16 +98,16 @@ Buy **LiteWing + PMW3901 Optical-Flow / VL53L1X ToF deck + 2–3 extra 1S LiPo b
 
 * **Branch:** `phase4b-litewing-flight` (`27/27` pytest passing in `.venv`).
 * **Implemented Modules:**
-  * `configs/litewing_calibration.yaml` — Locked flight calibration (`udp://192.168.43.42:2390`, `esp_udp_checksum: true`, `max_vx/vy = 0.25 m/s`, `max_vz = 0.15 m/s`, `firmware_rp_limit_deg = 12.0`, `firmware_xy_vel_max_ms = 0.30`, `firmware_vel_xy_ki = 1.5`, `firmware_thrust_base = 40500`, `imu_level_offset_deg = (+3.0°, -1.2°)`, `hover_trim_ms = (-0.04, -0.10)`).
+  * `configs/litewing_calibration.yaml` — Locked flight calibration (`udp://192.168.43.42:2390`, `esp_udp_checksum: true`, `max_vx/vy = 0.25 m/s`, `max_vz = 0.15 m/s`, `firmware_rp_limit_deg = 12.0`, `firmware_xy_vel_max_ms = 0.30`, `firmware_vel_xy_ki = 1.5`, `firmware_thrust_base = 40500`, `imu_level_offset_deg = (+3.0°, -1.2°)`, `hover_trim_ms = (+0.01, -0.03)`).
   * `deploy/safety.py` — Deterministic `SafetyWatchdog` (latched kill-switch, `NaN`/timeout hover → auto-land after 3 misses, `1.5 s` debounced critical battery guard `< 3.05 V`, velocity clamps, altitude geofence `0.20–1.00 m`, VLA camera-world → LiteWing body-frame transform).
   * `deploy/litewing_transport.py` — `cflib 0.1.34` CRTP/UDP wrapper with in-memory **ESP-Drone mod-256 UDP checksum shim**, TOC-aware 20 Hz telemetry logging (`vbat`, `rpy`, `thrust`, `zrange`, `stateEstimate.xyz/vx/vy`, `motion.deltaX/Y`), firmware safety cap uploader, and 0.5 s level soft-start motor spool-up (`soft_spool_up`) to prevent 1S LiPo brownout reboots.
   * `deploy/gamepad.py` — Zero-dependency Linux `/dev/input/js0` driver for **8BitDo Pro 2 (X-Input)** with deadzone + quadratic expo (`2.0`), fine `±0.01 m/s` D-Pad trim, 1-button `Y` stable-hover snapshot save, `Start` arm, `B` auto-land, `L1`/`R1`/`A` instant kill, and automatic Bluetooth-disconnect auto-land failsafe.
   * `deploy/calibrate_litewing.py` — 3-mode calibration CLI (`probe`, `hover`, `teleop`) with automatic 30 Hz CSV flight logging (`outputs/flight_logs/`).
-* **Arena & Verified Hover Benchmark (`flight_hover_20261228_175905.csv`):**
+* **Arena & Verified Untethered Hover Benchmark (`flight_hover_20261229_104101.csv`):**
   * Prop-wash-proof **10 cm black electrical tape grid** on elevated white bed board (`PMW3901` optical flow lock + `VL53L1X` ToF laser verified).
-  * **X Drift:** `+0.002 m/s` (`2 mm/s`, span `7.6 cm`) | **Y Drift:** `-0.011 m/s` (`1.1 cm/s`, span `9.9 cm`).
-  * **Altitude Hold:** `0.370 m ± 1.38 cm` | **Attitude:** `roll +0.54° ± 0.21°`, `pitch +0.29° ± 0.28°`, `yaw +1.27°/s`.
-  * **Sustained Flight:** Up to `21.2 s` continuous hover (`flight_hover_20261228_175709.csv`) with clean `B` auto-land.
+  * **Untethered Free Flight:** `31.9 s` total (`27.3 s` steady window) with clean `B` auto-land.
+  * **X Drift:** `+0.006 m/s` (`6 mm/s`) | **Y Drift:** `-0.010 m/s` (`1.0 cm/s`) | **Yaw:** `+0.19°/s`.
+  * **Altitude Hold:** `0.360 ± 0.011 m` (`±1.1 cm`).
 
 ---
 

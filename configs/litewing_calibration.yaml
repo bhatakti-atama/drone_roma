@@ -36,12 +36,12 @@ calibration:
     vy: 1.0
     vz: 1.0
   hover_trim_ms:
-    body_vx: -0.04
-    body_vy: -0.1
+    body_vx: 0.01
+    body_vy: -0.03
   imu_level_offset_deg:
     roll: 3.0
     pitch: -1.2
   tof_ground_offset_m: 0.0
   flow_verified: true
-  calibrated_at: '2026-12-28T12:29:13+00:00'
-  calibrated_hover_thrust: 42000
+  calibrated_at: '2026-12-29T05:08:34+00:00'
+  calibrated_hover_thrust: 40500
